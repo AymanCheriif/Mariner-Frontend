@@ -1,6 +1,6 @@
 import { FC, useState, useEffect } from 'react';
 import { Box, Tabs, Tab, Snackbar, Alert } from '@mui/material';
-import { ShipsTable, ReceiversTable, FournisseursTable, SubCategoriesTable } from '~components/organisms';
+import { ShipsTable, ReceiversTable, FournisseursTable, SubCategoriesTable, StatisticsView } from '~components/organisms';
 import { useGetAllShips, useGetAllFournisseurs, useGetSubCategorySummaries } from '~hooks';
 import { useLocation, useNavigate } from 'react-router-dom';
 import dayjs, { Dayjs } from 'dayjs';
@@ -9,14 +9,18 @@ export const ReportPage: FC = () => {
 	const [tabValue, setTabValue] = useState(0);
 	
 	// Filter states
+	const [selectedShipName, setSelectedShipName] = useState('');
 	const [selectedPort, setSelectedPort] = useState('');
 	const [selectedShipReceiver, setSelectedShipReceiver] = useState('');
+	const [selectedShipFournisseur, setSelectedShipFournisseur] = useState('');
 	const [selectedShipSubCategory, setSelectedShipSubCategory] = useState('');
 	const [selectedCategory, setSelectedCategory] = useState('');
+	const [onlyRecurring, setOnlyRecurring] = useState(false);
 	const [dwtFrom, setDwtFrom] = useState('');
 	const [dwtTo, setDwtTo] = useState('');
 	const [selectedReceiver, setSelectedReceiver] = useState('');
 	const [selectedReceiverSubCategory, setSelectedReceiverSubCategory] = useState('');
+	const [dateFilterMode, setDateFilterMode] = useState<'all' | 'range'>('all');
 	const [dateFrom, setDateFrom] = useState<Dayjs | null>(null);
 	const [dateTo, setDateTo] = useState<Dayjs | null>(null);
 
@@ -26,12 +30,15 @@ export const ReportPage: FC = () => {
 
 	// Fetch ships with server-side filtering
 	const { data, isError, isLoading } = useGetAllShips({
+		shipName: selectedShipName || undefined,
 		boardingPort: selectedPort || undefined,
 		receiverName: selectedShipReceiver || undefined,
+		fournisseurName: selectedShipFournisseur || undefined,
 		subCategory: selectedShipSubCategory || undefined,
 		category: selectedCategory || undefined,
-		dateFrom: dateFrom?.format('YYYY-MM-DD'),
-		dateTo: dateTo?.format('YYYY-MM-DD'),
+		onlyRecurring: onlyRecurring ? true : undefined,
+		dateFrom: dateFilterMode === 'range' ? dateFrom?.format('YYYY-MM-DD') : undefined,
+		dateTo: dateFilterMode === 'range' ? dateTo?.format('YYYY-MM-DD') : undefined,
 	});
 
 	// Fetch fournisseurs with server-side filtering
@@ -84,16 +91,19 @@ export const ReportPage: FC = () => {
 	};
 
 	const handleLastYear = () => {
+		setDateFilterMode('range');
 		setDateFrom(dayjs().subtract(1, 'year').startOf('year'));
 		setDateTo(dayjs().subtract(1, 'year').endOf('year'));
 	};
 
 	const handleThisYear = () => {
+		setDateFilterMode('range');
 		setDateFrom(dayjs().startOf('year'));
 		setDateTo(dayjs().endOf('year'));
 	};
 
 	const handleClearDates = () => {
+		setDateFilterMode('all');
 		setDateFrom(null);
 		setDateTo(null);
 	};
@@ -106,6 +116,7 @@ export const ReportPage: FC = () => {
 					<Tab label="Receivers" />
 					<Tab label="Fournisseurs" />
 					<Tab label="Sub-Categories" />
+					<Tab label="Statistics" />
 				</Tabs>
 			</Box>
 
@@ -113,14 +124,22 @@ export const ReportPage: FC = () => {
 				<ShipsTable
 					data={data}
 					isLoading={isLoading}
+					selectedShipName={selectedShipName}
+					setSelectedShipName={setSelectedShipName}
 					selectedPort={selectedPort}
 					setSelectedPort={setSelectedPort}
 					selectedReceiver={selectedShipReceiver}
 					setSelectedReceiver={setSelectedShipReceiver}
+					selectedFournisseur={selectedShipFournisseur}
+					setSelectedFournisseur={setSelectedShipFournisseur}
 					selectedSubCategory={selectedShipSubCategory}
 					setSelectedSubCategory={setSelectedShipSubCategory}
 					selectedCategory={selectedCategory}
 					setSelectedCategory={setSelectedCategory}
+					onlyRecurring={onlyRecurring}
+					setOnlyRecurring={setOnlyRecurring}
+					dateFilterMode={dateFilterMode}
+					setDateFilterMode={setDateFilterMode}
 					dateFrom={dateFrom}
 					setDateFrom={setDateFrom}
 					dateTo={dateTo}
@@ -163,6 +182,14 @@ export const ReportPage: FC = () => {
 					data={subCategoriesData}
 					isLoading={isSubCategoriesLoading}
 					showToast={showToast}
+				/>
+			)}
+
+			{tabValue === 4 && (
+				<StatisticsView
+					showToast={showToast}
+					dateFrom={dateFilterMode === 'range' ? dateFrom : null}
+					dateTo={dateFilterMode === 'range' ? dateTo : null}
 				/>
 			)}
 

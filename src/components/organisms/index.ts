@@ -12,3 +12,4 @@ export * from './FournisseursTable';
 export * from './SubCategoriesTable';
 export * from './FleetReportTable';
 export * from './UsersTable';
+export * from './StatisticsView';
