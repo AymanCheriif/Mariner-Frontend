@@ -1,4 +1,4 @@
-import { Box, Modal, IconButton, Autocomplete, TextField, Button, ButtonGroup } from '@mui/material';
+import { Box, Modal, IconButton, Autocomplete, TextField, Button, ButtonGroup, Chip, ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { ColDef } from 'ag-grid-community';
 import 'ag-grid-community/styles/ag-grid.css';
 import 'ag-grid-community/styles/ag-theme-quartz.css';
@@ -37,13 +37,20 @@ interface ShipRow {
 	boardingPort: string;
 	agent: string;
 	berthingDate?: string;
+	createdAt?: string;
+	remarksAndFacts?: string;
+	receivers: string;
+	fournisseurs: string;
+	occurrenceCount: number;
 	shipDocuments: string[];
 	charterDocuments: string[];
 	receiverDocuments: string[];
 	cargoCategory?: string;
 }
 
-const formatBerthingDate = (value?: string) => {
+const normalizeShipName = (name?: string) => (name || '').trim().toLowerCase();
+
+const formatDateDDMMYYYY = (value?: string) => {
 	if (!value) {
 		return '—';
 	}
@@ -52,7 +59,19 @@ const formatBerthingDate = (value?: string) => {
 	return parsed.isValid() ? parsed.format('DD-MM-YYYY') : '—';
 };
 
-const mapShipDtoToShipRow = (dto: ShipDTO): ShipRow => {
+const formatBerthingDate = formatDateDDMMYYYY;
+
+const mapShipDtoToShipRow = (dto: ShipDTO, occurrenceMap: Map<string, number>): ShipRow => {
+	const uniqueReceivers = Array.from(
+		new Set((dto.cargoes || []).map((c) => c?.receiverName?.trim()).filter(Boolean))
+	) as string[];
+	const uniqueFournisseurs = Array.from(
+		new Set((dto.cargoes || []).map((c) => c?.fournisseurName?.trim()).filter(Boolean))
+	) as string[];
+	const fallbackCount = occurrenceMap.get(normalizeShipName(dto.name)) ?? 1;
+	const occurrenceCount =
+		typeof dto.occurrenceCount === 'number' && dto.occurrenceCount > 0 ? dto.occurrenceCount : fallbackCount;
+
 	return {
 		id: dto.id,
 		name: dto.name,
@@ -61,14 +80,85 @@ const mapShipDtoToShipRow = (dto: ShipDTO): ShipRow => {
 		boardingPort: dto.boardingPort,
 		agent: dto.agent || 'NAVLION',
 		berthingDate: dto.berthingDate,
+		createdAt: dto.createdAt,
+		remarksAndFacts: dto.remarksAndFacts,
+		receivers: uniqueReceivers.length > 0 ? uniqueReceivers.join(', ') : '—',
+		fournisseurs: uniqueFournisseurs.length > 0 ? uniqueFournisseurs.join(', ') : '—',
+		occurrenceCount,
 		shipDocuments: dto.shipDocuments,
 		charterDocuments: dto.charterDocuments,
 		receiverDocuments: dto.receiverDocuments,
-		// Derive a simple cargo type display: show first cargo type or join unique types
-		// Derive cargo categories (unique)
 		cargoCategory:
-			(dto.cargoes && dto.cargoes.length > 0 ? Array.from(new Set(dto.cargoes.map((c: any) => c.category))).join(', ') : ''),
+			dto.cargoes && dto.cargoes.length > 0
+				? Array.from(new Set(dto.cargoes.map((c: any) => c.category).filter(Boolean))).join(', ')
+				: '',
 	};
+};
+
+const renderShipName = (params: CustomCellRendererProps<ShipRow>) => {
+	const count = params.data?.occurrenceCount ?? 1;
+	return (
+		<Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, width: '100%' }}>
+			<Box
+				component="span"
+				sx={{
+					overflow: 'hidden',
+					textOverflow: 'ellipsis',
+					whiteSpace: 'nowrap',
+				}}
+			>
+				{params.value}
+			</Box>
+			{count >= 2 && (
+				<Tooltip title={`This ship has ${count} recorded calls`} arrow>
+					<Box
+						component="span"
+						sx={{
+							display: 'inline-flex',
+							alignItems: 'center',
+							px: 0.75,
+							py: 0.15,
+							borderRadius: '999px',
+							fontSize: '11px',
+							fontWeight: 700,
+							lineHeight: 1.4,
+							backgroundColor: '#e3f2fd',
+							color: '#1565c0',
+							border: '1px solid #90caf9',
+							flexShrink: 0,
+							cursor: 'default',
+						}}
+					>
+						×{count}
+					</Box>
+				</Tooltip>
+			)}
+		</Box>
+	);
+};
+
+const renderInfo = (params: CustomCellRendererProps<ShipRow>) => {
+	const text = (params.value as string | undefined)?.trim();
+	if (!text) {
+		return <span style={{ color: '#94a3b8' }}>—</span>;
+	}
+	return (
+		<Tooltip title={text} arrow placement="top-start">
+			<Box
+				component="span"
+				sx={{
+					display: 'block',
+					overflow: 'hidden',
+					textOverflow: 'ellipsis',
+					whiteSpace: 'nowrap',
+					maxWidth: '100%',
+					cursor: 'default',
+				}}
+			>
+				{text}
+			</Box>
+		</Tooltip>
+	);
 };
 
 const renderImo = (data: CustomCellRendererProps<ShipRow>) => {
@@ -1379,14 +1469,22 @@ const renderActions = (data: CustomCellRendererProps<ShipRow>) => {
 interface ShipsTableProps {
 	data: ShipDTO[] | undefined;
 	isLoading: boolean;
+	selectedShipName?: string;
+	setSelectedShipName?: (name: string) => void;
 	selectedPort: string;
 	setSelectedPort: (port: string) => void;
 	selectedReceiver: string;
 	setSelectedReceiver: (receiver: string) => void;
+	selectedFournisseur?: string;
+	setSelectedFournisseur?: (fournisseur: string) => void;
 	selectedSubCategory: string;
 	setSelectedSubCategory: (subCategory: string) => void;
 	selectedCategory: string;
 	setSelectedCategory: (category: string) => void;
+	onlyRecurring?: boolean;
+	setOnlyRecurring?: (value: boolean) => void;
+	dateFilterMode?: 'all' | 'range';
+	setDateFilterMode?: (mode: 'all' | 'range') => void;
 	dateFrom: Dayjs | null;
 	setDateFrom: (date: Dayjs | null) => void;
 	dateTo: Dayjs | null;
@@ -1404,14 +1502,22 @@ interface ShipsTableProps {
 export const ShipsTable: FC<ShipsTableProps> = ({
 	data,
 	isLoading,
+	selectedShipName = '',
+	setSelectedShipName,
 	selectedPort,
 	setSelectedPort,
 	selectedReceiver,
 	setSelectedReceiver,
+	selectedFournisseur = '',
+	setSelectedFournisseur,
 	selectedSubCategory,
 	setSelectedSubCategory,
 	selectedCategory,
 	setSelectedCategory,
+	onlyRecurring = false,
+	setOnlyRecurring,
+	dateFilterMode = 'all',
+	setDateFilterMode,
 	dateFrom,
 	setDateFrom,
 	dateTo,
@@ -1431,11 +1537,33 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 	const [displayedRowCount, setDisplayedRowCount] = useState(0);
 	const { data: cargoCategories = [] } = useGetCargoCategories();
 
-
 	const shipDtoMap = useMemo(() => {
 		const map = new Map<string, ShipDTO>();
-		data?.forEach((ship) => { if (ship.id) map.set(ship.id, ship); });
+		data?.forEach((ship) => {
+			if (ship.id) map.set(ship.id, ship);
+		});
 		return map;
+	}, [data]);
+
+	const occurrenceMap = useMemo(() => {
+		const counts = new Map<string, number>();
+		data?.forEach((ship) => {
+			const key = normalizeShipName(ship.name);
+			if (key) {
+				counts.set(key, (counts.get(key) ?? 0) + 1);
+			}
+		});
+		return counts;
+	}, [data]);
+
+	const availableShips = useMemo(() => {
+		const ships = new Set<string>();
+		data?.forEach((ship) => {
+			if (ship.name?.trim()) {
+				ships.add(ship.name.trim());
+			}
+		});
+		return Array.from(ships).sort();
 	}, [data]);
 
 	const availablePorts = useMemo(() => {
@@ -1472,6 +1600,16 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 		return Array.from(receivers).sort();
 	}, [data]);
 
+	const availableFournisseurs = useMemo(() => {
+		const fournisseurs = new Set<string>();
+		data?.forEach((ship) => {
+			ship.cargoes?.forEach((c) => {
+				if (c?.fournisseurName) fournisseurs.add(c.fournisseurName);
+			});
+		});
+		return Array.from(fournisseurs).sort();
+	}, [data]);
+
 	const availableSubCategories = useMemo(() => {
 		const subCats = new Set<string>();
 		data?.forEach((ship) => {
@@ -1483,7 +1621,11 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 	}, [data]);
 
 	const rowData: ShipRow[] = useMemo(() => {
-		let filteredData = data?.map(mapShipDtoToShipRow) ?? [];
+		let filteredData = data?.map((dto) => mapShipDtoToShipRow(dto, occurrenceMap)) ?? [];
+
+		if (onlyRecurring) {
+			filteredData = filteredData.filter((ship) => ship.occurrenceCount >= 2);
+		}
 
 		// Only client-side DWT filtering (not available server-side)
 		if (dwtFrom || dwtTo) {
@@ -1497,7 +1639,11 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 		}
 
 		return filteredData;
-	}, [data, dwtFrom, dwtTo]);
+	}, [data, occurrenceMap, onlyRecurring, dwtFrom, dwtTo]);
+
+	const handleShipNameFilterChange = (_event: any, newValue: string | null) => {
+		setSelectedShipName?.(newValue || '');
+	};
 
 	const handlePortFilterChange = (_event: any, newValue: string | null) => {
 		setSelectedPort(newValue || '');
@@ -1511,8 +1657,21 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 		setSelectedReceiver(newValue || '');
 	};
 
+	const handleFournisseurFilterChange = (_event: any, newValue: string | null) => {
+		setSelectedFournisseur?.(newValue || '');
+	};
+
 	const handleSubCategoryFilterChange = (_event: any, newValue: string | null) => {
 		setSelectedSubCategory(newValue || '');
+	};
+
+	const handleDateModeChange = (_event: React.MouseEvent<HTMLElement>, newMode: 'all' | 'range' | null) => {
+		if (!newMode) return;
+		if (newMode === 'all') {
+			onClearDates();
+		} else {
+			setDateFilterMode?.('range');
+		}
 	};
 
 	const handleDwtFromChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -1544,10 +1703,13 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 	}, [rowData]);
 
 	const handleClearAllFilters = () => {
+		setSelectedShipName?.('');
 		setSelectedPort('');
 		setSelectedReceiver('');
+		setSelectedFournisseur?.('');
 		setSelectedSubCategory('');
 		setSelectedCategory('');
+		setOnlyRecurring?.(false);
 		setDwtFrom('');
 		setDwtTo('');
 		onClearDates();
@@ -1556,10 +1718,13 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 	};
 
 	const hasActiveFilters =
+		Boolean(selectedShipName) ||
 		Boolean(selectedPort) ||
 		Boolean(selectedReceiver) ||
+		Boolean(selectedFournisseur) ||
 		Boolean(selectedSubCategory) ||
 		Boolean(selectedCategory) ||
+		onlyRecurring ||
 		Boolean(dwtFrom) ||
 		Boolean(dwtTo) ||
 		Boolean(dateFrom) ||
@@ -1571,6 +1736,9 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 			setIsExportingPdf(true);
 			const visibleShipIds = getVisibleShipIds();
 			const hasClientSideExportFilters =
+				Boolean(selectedShipName) ||
+				Boolean(selectedFournisseur) ||
+				onlyRecurring ||
 				Boolean(dwtFrom) ||
 				Boolean(dwtTo) ||
 				Boolean(gridRef.current?.api.isAnyFilterPresent());
@@ -1585,17 +1753,20 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 				selectedReceiver || undefined,
 				selectedSubCategory || undefined,
 				false,
-				dateFrom ? dateFrom.format('YYYY-MM-DD') : undefined,
-				dateTo ? dateTo.format('YYYY-MM-DD') : undefined,
+				dateFilterMode === 'range' && dateFrom ? dateFrom.format('YYYY-MM-DD') : undefined,
+				dateFilterMode === 'range' && dateTo ? dateTo.format('YYYY-MM-DD') : undefined,
 				selectedCategory || undefined,
 				hasClientSideExportFilters ? visibleShipIds : undefined,
 				buildPdfFileName('Report', [
+					selectedShipName ? `ship_${selectedShipName}` : undefined,
 					selectedCategory ? `category_${selectedCategory}` : undefined,
 					selectedSubCategory ? `subcategory_${selectedSubCategory}` : undefined,
 					selectedReceiver ? `receiver_${selectedReceiver}` : undefined,
+					selectedFournisseur ? `fournisseur_${selectedFournisseur}` : undefined,
 					selectedPort ? `port_${selectedPort}` : undefined,
-					dateFrom ? `from_${dateFrom.format('YYYY-MM-DD')}` : undefined,
-					dateTo ? `to_${dateTo.format('YYYY-MM-DD')}` : undefined,
+					onlyRecurring ? 'recurring' : undefined,
+					dateFilterMode === 'range' && dateFrom ? `from_${dateFrom.format('YYYY-MM-DD')}` : undefined,
+					dateFilterMode === 'range' && dateTo ? `to_${dateTo.format('YYYY-MM-DD')}` : undefined,
 					dwtFrom ? `dwt_from_${dwtFrom}` : undefined,
 					dwtTo ? `dwt_to_${dwtTo}` : undefined,
 					hasClientSideExportFilters ? `${visibleShipIds.length}_ships` : undefined,
@@ -1615,19 +1786,31 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 				field: 'name',
 				headerName: t('form.shipName.label'),
 				pinned: true,
+				minWidth: 200,
+				cellRenderer: renderShipName,
 			},
 			{ field: 'imo', headerName: t('form.shipImo.label'), cellRenderer: renderImo },
 			{ field: 'dwt', headerName: t('form.dwt.label') },
 			{ field: 'cargoCategory', headerName: 'Cargaison Category' },
+			{ field: 'receivers', headerName: 'Receivers', minWidth: 160 },
+			{ field: 'fournisseurs', headerName: 'Fournisseurs', minWidth: 160 },
 			{ field: 'agent', headerName: t('form.agent.label'), cellRenderer: renderAgent },
 			{ field: 'boardingPort', headerName: t('form.boardingPort.label') },
-			{ 
-				field: 'berthingDate', 
+			{
+				field: 'berthingDate',
 				headerName: t('form.BerthingDate.label'),
-				valueFormatter: (params) => {
-					if (!params.value) return 'N/A';
-					return dayjs(params.value).format('DD-MM-YYYY');
-				}
+				valueFormatter: (params) => formatDateDDMMYYYY(params.value),
+			},
+			{
+				field: 'createdAt',
+				headerName: 'Date saisie',
+				valueFormatter: (params) => formatDateDDMMYYYY(params.value),
+			},
+			{
+				field: 'remarksAndFacts',
+				headerName: 'Info',
+				minWidth: 160,
+				cellRenderer: renderInfo,
 			},
 			{
 				headerName: t('common.actions'),
@@ -1642,51 +1825,124 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 	);
 
 	return (
-		<div className={classes('ag-theme-quartz', styles.container)} style={{ height: 650, position: 'relative' }}>
-			<Box sx={{ display: 'flex', gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-				<Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-					<LocalizationProvider dateAdapter={AdapterDayjs}>
-						<DatePicker
-							label="Date From"
-							value={dateFrom}
-							onChange={(newValue) => setDateFrom(newValue)}
-							slotProps={{
-								textField: {
-									size: 'small',
-									sx: { minWidth: 150 },
-								},
-							}}
-						/>
-						<DatePicker
-							label="Date To"
-							value={dateTo}
-							onChange={(newValue) => setDateTo(newValue)}
-							slotProps={{
-								textField: {
-									size: 'small',
-									sx: { minWidth: 150 },
-								},
-							}}
-						/>
-					</LocalizationProvider>
+		<div className={classes('ag-theme-quartz', styles.container)} style={{ height: 680, position: 'relative' }}>
+			<Box
+				sx={{
+					display: 'flex',
+					flexDirection: 'column',
+					gap: 1.5,
+					mb: 2,
+					p: 1.5,
+					borderRadius: 2,
+					backgroundColor: '#f8fafc',
+					border: '1px solid #e2e8f0',
+				}}
+			>
+				{/* Row 1: Date Mode ("Tout" vs "Par dates") + Recurring toggle + Reset All + Export PDF */}
+				<Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+					<Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
+						<ToggleButtonGroup
+							size="small"
+							color="primary"
+							value={dateFilterMode}
+							exclusive
+							onChange={handleDateModeChange}
+							aria-label="Date filter mode"
+						>
+							<ToggleButton value="all" sx={{ textTransform: 'none', fontWeight: 600, px: 2 }}>
+								Tout
+							</ToggleButton>
+							<ToggleButton value="range" sx={{ textTransform: 'none', fontWeight: 600, px: 2 }}>
+								Par dates
+							</ToggleButton>
+						</ToggleButtonGroup>
 
-					<ButtonGroup size="small" variant="outlined">
-						<Button onClick={onLastYear}>Last Year</Button>
-						<Button onClick={onThisYear}>This Year</Button>
-						<Button onClick={onClearDates}>Clear</Button>
-					</ButtonGroup>
+						{dateFilterMode === 'range' && (
+							<>
+								<LocalizationProvider dateAdapter={AdapterDayjs}>
+									<DatePicker
+										label="Date From"
+										value={dateFrom}
+										onChange={(newValue) => setDateFrom(newValue)}
+										slotProps={{
+											textField: {
+												size: 'small',
+												sx: { minWidth: 150, backgroundColor: '#ffffff' },
+											},
+										}}
+									/>
+									<DatePicker
+										label="Date To"
+										value={dateTo}
+										onChange={(newValue) => setDateTo(newValue)}
+										slotProps={{
+											textField: {
+												size: 'small',
+												sx: { minWidth: 150, backgroundColor: '#ffffff' },
+											},
+										}}
+									/>
+								</LocalizationProvider>
+
+								<ButtonGroup size="small" variant="outlined">
+									<Button onClick={onThisYear} sx={{ textTransform: 'none' }}>
+										This Year
+									</Button>
+									<Button onClick={onLastYear} sx={{ textTransform: 'none' }}>
+										Last Year
+									</Button>
+								</ButtonGroup>
+							</>
+						)}
+
+						<Chip
+							label="Recurring (≥ 2)"
+							clickable
+							color={onlyRecurring ? 'primary' : 'default'}
+							variant={onlyRecurring ? 'filled' : 'outlined'}
+							onClick={() => setOnlyRecurring?.(!onlyRecurring)}
+							sx={{ fontWeight: 600 }}
+						/>
+					</Box>
+
+					<Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+						<Button
+							size="small"
+							variant="outlined"
+							color="warning"
+							onClick={handleClearAllFilters}
+							disabled={!hasActiveFilters}
+							sx={{ textTransform: 'none', fontWeight: 600 }}
+						>
+							Reset All
+						</Button>
+						<AppButton
+							variant="outlined"
+							value={t('common.exportPdf')}
+							className={styles.tableExportButton}
+							loading={isExportingPdf}
+							onClick={exportPdfData}
+						/>
+					</Box>
 				</Box>
 
-				<Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+				{/* Row 2: Combinable Multi-Criteria Filters */}
+				<Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
 					<Autocomplete
 						size="small"
-						options={availableCategories}
-						value={selectedCategory || null}
-						onChange={handleCategoryFilterChange}
+						freeSolo
+						options={availableShips}
+						value={selectedShipName || ''}
+						onChange={handleShipNameFilterChange}
+						onInputChange={(_event, newInputValue, reason) => {
+							if (reason === 'input' || reason === 'clear') {
+								setSelectedShipName?.(newInputValue || '');
+							}
+						}}
 						renderInput={(params) => (
-							<TextField {...params} label="Category" placeholder={t('common.search')} />
+							<TextField {...params} label="Ship" placeholder={t('common.search')} sx={{ backgroundColor: '#ffffff' }} />
 						)}
-						sx={{ minWidth: 150, maxWidth: 300 }}
+						sx={{ minWidth: 180, flex: '1 1 180px', maxWidth: 240 }}
 						noOptionsText={t('common.noOptions')}
 						clearText={t('common.clear')}
 						openText={t('common.open')}
@@ -1698,9 +1954,23 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 						value={selectedReceiver || null}
 						onChange={handleReceiverFilterChange}
 						renderInput={(params) => (
-							<TextField {...params} label="Receiver" placeholder={t('common.search')} />
+							<TextField {...params} label="Receiver" placeholder={t('common.search')} sx={{ backgroundColor: '#ffffff' }} />
 						)}
-						sx={{ minWidth: 200, maxWidth: 300 }}
+						sx={{ minWidth: 180, flex: '1 1 180px', maxWidth: 240 }}
+						noOptionsText={t('common.noOptions')}
+						clearText={t('common.clear')}
+						openText={t('common.open')}
+						closeText={t('common.close')}
+					/>
+					<Autocomplete
+						size="small"
+						options={availableFournisseurs}
+						value={selectedFournisseur || null}
+						onChange={handleFournisseurFilterChange}
+						renderInput={(params) => (
+							<TextField {...params} label="Fournisseur" placeholder={t('common.search')} sx={{ backgroundColor: '#ffffff' }} />
+						)}
+						sx={{ minWidth: 180, flex: '1 1 180px', maxWidth: 240 }}
 						noOptionsText={t('common.noOptions')}
 						clearText={t('common.clear')}
 						openText={t('common.open')}
@@ -1712,9 +1982,28 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 						value={selectedSubCategory || null}
 						onChange={handleSubCategoryFilterChange}
 						renderInput={(params) => (
-							<TextField {...params} label={t('form.subCategory.label')} placeholder={t('common.search')} />
+							<TextField
+								{...params}
+								label={t('form.subCategory.label')}
+								placeholder={t('common.search')}
+								sx={{ backgroundColor: '#ffffff' }}
+							/>
 						)}
-						sx={{ minWidth: 150, maxWidth: 300 }}
+						sx={{ minWidth: 160, flex: '1 1 160px', maxWidth: 220 }}
+						noOptionsText={t('common.noOptions')}
+						clearText={t('common.clear')}
+						openText={t('common.open')}
+						closeText={t('common.close')}
+					/>
+					<Autocomplete
+						size="small"
+						options={availableCategories}
+						value={selectedCategory || null}
+						onChange={handleCategoryFilterChange}
+						renderInput={(params) => (
+							<TextField {...params} label="Category" placeholder={t('common.search')} sx={{ backgroundColor: '#ffffff' }} />
+						)}
+						sx={{ minWidth: 150, flex: '1 1 150px', maxWidth: 200 }}
 						noOptionsText={t('common.noOptions')}
 						clearText={t('common.clear')}
 						openText={t('common.open')}
@@ -1726,9 +2015,14 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 						value={selectedPort || null}
 						onChange={handlePortFilterChange}
 						renderInput={(params) => (
-							<TextField {...params} label={t('form.boardingPort.label')} placeholder={t('common.search')} />
+							<TextField
+								{...params}
+								label={t('form.boardingPort.label')}
+								placeholder={t('common.search')}
+								sx={{ backgroundColor: '#ffffff' }}
+							/>
 						)}
-						sx={{ minWidth: 150, maxWidth: 300 }}
+						sx={{ minWidth: 150, flex: '1 1 150px', maxWidth: 200 }}
 						noOptionsText={t('common.noOptions')}
 						clearText={t('common.clear')}
 						openText={t('common.open')}
@@ -1740,7 +2034,7 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 						label={t('form.dwt.from')}
 						value={dwtFrom}
 						onChange={handleDwtFromChange}
-						sx={{ minWidth: 100, maxWidth: 150 }}
+						sx={{ minWidth: 100, maxWidth: 130, backgroundColor: '#ffffff' }}
 						inputProps={{ min: 0 }}
 					/>
 					<TextField
@@ -1749,20 +2043,13 @@ export const ShipsTable: FC<ShipsTableProps> = ({
 						label={t('form.dwt.to')}
 						value={dwtTo}
 						onChange={handleDwtToChange}
-						sx={{ minWidth: 100, maxWidth: 150 }}
+						sx={{ minWidth: 100, maxWidth: 130, backgroundColor: '#ffffff' }}
 						inputProps={{ min: 0 }}
-					/>
-					<AppButton
-						variant="outlined"
-						value={t('common.exportPdf')}
-						className={styles.tableExportButton}
-						loading={isExportingPdf}
-						onClick={exportPdfData}
 					/>
 				</Box>
 			</Box>
 
-			<Box sx={{ position: 'relative', height: 'calc(100% - 74px)' }}>
+			<Box sx={{ position: 'relative', height: 'calc(100% - 140px)' }}>
 				<AgGridReact
 					ref={gridRef}
 					rowData={rowData}

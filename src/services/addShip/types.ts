@@ -68,17 +68,25 @@ export interface ShipDTO {
 	receiverDocuments: string[];
 
 	isFleet?: boolean;
+	createdAt?: string;
+	occurrenceCount?: number;
 }
 
 export type GetShipsFilter = {
 	page?: number;
 	size?: number;
+	shipName?: string;
 	boardingPort?: string;
 	receiverName?: string;
+	fournisseurName?: string;
 	subCategory?: string;
 	category?: string;
 	dateFrom?: string;
 	dateTo?: string;
+	onlyRecurring?: boolean;
+	dateField?: string;
+	sortBy?: string;
+	sortDir?: 'asc' | 'desc' | string;
 };
 
 export interface CargoDetailsDTO {
